@@ -4,6 +4,7 @@ import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 import '../../widgets/active_room_banner.dart';
+import '../../widgets/userAvatar.dart';
 import '../chat/chat_screen.dart';
 
 const _kPalette = [
@@ -27,8 +28,7 @@ class FriendsScreen extends StatefulWidget {
 
 class _FriendsScreenState extends State<FriendsScreen> {
   final DatabaseService _db = DatabaseService();
-  String get _currentUserId =>
-      AuthService.instance.currentUser?.uid ?? 'demo-user-1';
+  String? get _currentUserId => AuthService.instance.currentUser?.uid;
 
   // 0 = MY FRIENDS, 1 = DISCOVER PEOPLE
   int _selectedTabIndex = 0;
@@ -51,6 +51,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
   }
 
   Future<void> _openAddFriendDialog() async {
+    final uid = _currentUserId;
+    if (uid == null) {
+      _showSnackBar('Sesi login tidak ditemukan.', isError: true);
+      return;
+    }
+
     final controller = TextEditingController();
     String? result;
     try {
@@ -88,7 +94,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       hintText: 'e.g. alex_rv',
                       prefixText: '@',
                       border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding:
+                      EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     ),
                   ),
                 ),
@@ -99,7 +106,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(color: NeoColors.ink, width: 2),
-                          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+                          shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.zero),
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () => Navigator.pop(ctx),
@@ -114,14 +122,19 @@ class _FriendsScreenState extends State<FriendsScreen> {
                           foregroundColor: Colors.white,
                           elevation: 0,
                           side: const BorderSide(color: NeoColors.ink, width: 2),
-                          shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+                          shape: const RoundedRectangleBorder(
+                              borderRadius: BorderRadius.zero),
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () {
                           final val = controller.text.trim();
                           if (val.isNotEmpty) Navigator.pop(ctx, val);
                         },
-                        child: Text('TAMBAH', style: NeoTextStyles.label.copyWith(color: Colors.white)),
+                        child: Text(
+                          'TAMBAH',
+                          style: NeoTextStyles.label
+                              .copyWith(color: Colors.white),
+                        ),
                       ),
                     ),
                   ],
@@ -137,7 +150,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     if (result != null && result.isNotEmpty && mounted) {
       final res = await _db.addFriendByUsername(
-        currentUserId: _currentUserId,
+        currentUserId: uid,
         username: result,
       );
       _showSnackBar(res.message, isError: !res.success);
@@ -146,6 +159,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final uid = _currentUserId;
+
     return Scaffold(
       backgroundColor: NeoColors.cream,
       appBar: AppBar(
@@ -177,7 +192,11 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       size: 18,
                     ),
                     SizedBox(width: 6),
-                    Text('ADD', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                    Text(
+                      'ADD',
+                      style:
+                      TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                    ),
                   ],
                 ),
               ),
@@ -189,13 +208,21 @@ class _FriendsScreenState extends State<FriendsScreen> {
           child: Container(color: NeoColors.ink, height: 4),
         ),
       ),
-      body: Column(
+      body: uid == null
+          ? Center(
+        child: Text(
+          'Silakan login terlebih dahulu.',
+          style: NeoTextStyles.body,
+        ),
+      )
+          : Column(
         children: [
           const ActiveRoomBanner(),
 
-          // ── Tabs: MY FRIENDS & DISCOVER ───────────────────────────────────
+          // ── Tabs: MY FRIENDS & DISCOVER ──────────────────────────────
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: const BoxDecoration(
               border: Border(
                 bottom: BorderSide(color: NeoColors.ink, width: 2),
@@ -210,109 +237,61 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ),
           ),
 
-          // ── Live List from Firestore ─────────────────────────────────────
+          // ── Live List from Firestore ────────────────────────────────
           Expanded(
             child: StreamBuilder<List<AppUser>>(
-              stream: _selectedTabIndex == 0
-                  ? _db.watchFriends(_currentUserId)
-                  : _db.watchAllUsers(excludeUserId: _currentUserId),
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        'Gagal memuat daftar: ${snapshot.error}',
-                        style: NeoTextStyles.body,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
+              stream: _db.watchFriends(uid),
+              builder: (context, friendsSnapshot) {
+                final friendsList =
+                    friendsSnapshot.data ?? const <AppUser>[];
+                final friendIds = <String>{
+                  for (final f in friendsList) f.id,
+                };
+
+                if (_selectedTabIndex == 0) {
+                  if (friendsSnapshot.hasError) {
+                    return _buildErrorState(friendsSnapshot.error!);
+                  }
+                  if (friendsSnapshot.connectionState ==
+                      ConnectionState.waiting &&
+                      !friendsSnapshot.hasData) {
+                    return const Center(
+                      child: CircularProgressIndicator(
+                          color: NeoColors.ink),
+                    );
+                  }
+                  return _buildUserList(
+                    users: friendsList,
+                    isMyFriend: true,
+                    uid: uid,
                   );
                 }
 
-                if (snapshot.connectionState == ConnectionState.waiting &&
-                    !snapshot.hasData) {
-                  return const Center(
-                    child: CircularProgressIndicator(color: NeoColors.ink),
-                  );
-                }
+                return StreamBuilder<List<AppUser>>(
+                  stream: _db.watchAllUsers(excludeUserId: uid),
+                  builder: (context, discoverSnapshot) {
+                    if (discoverSnapshot.hasError) {
+                      return _buildErrorState(discoverSnapshot.error!);
+                    }
+                    if (discoverSnapshot.connectionState ==
+                        ConnectionState.waiting &&
+                        !discoverSnapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(
+                            color: NeoColors.ink),
+                      );
+                    }
 
-                final users = snapshot.data ?? [];
+                    final allUsers =
+                        discoverSnapshot.data ?? const <AppUser>[];
+                    final availableUsers = allUsers
+                        .where((u) => !friendIds.contains(u.id))
+                        .toList();
 
-                if (users.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: NeoColors.muted,
-                              border: NeoBorder.thick,
-                            ),
-                            child: const Icon(Icons.people_outline, size: 36, color: NeoColors.ink),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _selectedTabIndex == 0
-                                ? 'BELUM ADA TEMAN'
-                                : 'BELUM ADA PENGGUNA TERDAFTAR',
-                            style: NeoTextStyles.h3.copyWith(fontSize: 16),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _selectedTabIndex == 0
-                                ? 'Gunakan tombol + ADD di atas untuk menambahkan teman via username.'
-                                : 'Pengguna lain yang mendaftar akan muncul di sini.',
-                            textAlign: TextAlign.center,
-                            style: NeoTextStyles.body.copyWith(fontSize: 12, color: Colors.grey[700]),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                return ListView.separated(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    16,
-                    16,
-                    16 + MediaQuery.of(context).padding.bottom + 80,
-                  ),
-                  itemCount: users.length,
-                  separatorBuilder: (context, index) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final user = users[index];
-                    final isMyFriend = _selectedTabIndex == 0;
-
-                    return _FriendTile(
-                      user: user,
-                      isFriend: isMyFriend,
-                      onChat: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => ChatScreen(friend: user),
-                          ),
-                        );
-                      },
-                      onAddFriend: () async {
-                        final res = await _db.addFriendByUsername(
-                          currentUserId: _currentUserId,
-                          username: user.username,
-                        );
-                        _showSnackBar(res.message, isError: !res.success);
-                      },
-                      onRemoveFriend: () async {
-                        await _db.removeFriend(
-                          currentUserId: _currentUserId,
-                          friendId: user.id,
-                        );
-                        _showSnackBar('${user.displayName} dihapus dari daftar teman.');
-                      },
+                    return _buildUserList(
+                      users: availableUsers,
+                      isMyFriend: false,
+                      uid: uid,
                     );
                   },
                 );
@@ -321,6 +300,108 @@ class _FriendsScreenState extends State<FriendsScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildErrorState(Object error) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          'Gagal memuat daftar: $error',
+          style: NeoTextStyles.body,
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUserList({
+    required List<AppUser> users,
+    required bool isMyFriend,
+    required String uid,
+  }) {
+    if (users.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: NeoColors.muted,
+                  border: NeoBorder.thick,
+                ),
+                child: const Icon(
+                  Icons.people_outline,
+                  size: 36,
+                  color: NeoColors.ink,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isMyFriend
+                    ? 'BELUM ADA TEMAN'
+                    : 'SEMUA PENGGUNA SUDAH BERTEMAN',
+                style: NeoTextStyles.h3.copyWith(fontSize: 16),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isMyFriend
+                    ? 'Gunakan tombol + ADD di atas untuk menambahkan teman via username.'
+                    : 'Tidak ada pengguna baru lain untuk ditambahkan saat ini.',
+                textAlign: TextAlign.center,
+                style: NeoTextStyles.body
+                    .copyWith(fontSize: 12, color: Colors.grey[700]),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.of(context).padding.bottom + 80,
+      ),
+      itemCount: users.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final user = users[index];
+
+        return _FriendTile(
+          user: user,
+          isFriend: isMyFriend,
+          onChat: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ChatScreen(friend: user),
+              ),
+            );
+          },
+          onAddFriend: () async {
+            final res = await _db.addFriendByUsername(
+              currentUserId: uid,
+              username: user.username,
+            );
+            _showSnackBar(res.message, isError: !res.success);
+          },
+          onRemoveFriend: () async {
+            await _db.removeFriend(
+              currentUserId: uid,
+              friendId: user.id,
+            );
+            _showSnackBar('${user.displayName} dihapus dari daftar teman.');
+          },
+        );
+      },
     );
   }
 
@@ -371,7 +452,6 @@ class _FriendTile extends StatelessWidget {
     final name = user.displayName.isNotEmpty
         ? user.displayName
         : (user.username.isNotEmpty ? user.username : 'User');
-    final initials = name.isNotEmpty ? name[0].toUpperCase() : '?';
     final accentColor = _colorFor(name);
 
     return Container(
@@ -383,22 +463,13 @@ class _FriendTile extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              color: accentColor,
-              border: NeoBorder.thin,
-              shape: BoxShape.circle,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              initials,
-              style: NeoTextStyles.h3.copyWith(fontSize: 18),
-            ),
+          UserAvatar(
+            avatarUrl: user.avatarUrl,
+            fallbackText: name,
+            size: 46,
+            backgroundColor: accentColor,
           ),
           const SizedBox(width: 14),
-
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -414,7 +485,9 @@ class _FriendTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  user.username.isNotEmpty ? '@${user.username}' : (user.bio.isNotEmpty ? user.bio : 'Offline'),
+                  user.username.isNotEmpty
+                      ? '@${user.username}'
+                      : (user.bio.isNotEmpty ? user.bio : 'Offline'),
                   style: NeoTextStyles.body.copyWith(
                     fontSize: 12,
                     color: NeoColors.ink.withValues(alpha: 0.6),
@@ -425,7 +498,6 @@ class _FriendTile extends StatelessWidget {
               ],
             ),
           ),
-
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [

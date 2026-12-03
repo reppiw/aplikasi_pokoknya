@@ -1,8 +1,17 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
+
 import '../../core/theme/app_theme.dart';
 import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_profile_service.dart';
+import '../../widgets/clean_avatar.dart';
+import '../../widgets/userAvatar.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, required this.user});
@@ -15,16 +24,20 @@ class EditProfileScreen extends StatefulWidget {
 class _EditProfileScreenState extends State<EditProfileScreen> {
   final _formKey = GlobalKey<FormState>();
   final _profileService = UserProfileService();
+  final ImagePicker _picker = ImagePicker();
 
   late TextEditingController _nameController;
   late TextEditingController _bioController;
+  late String _avatarUrl;
   bool _isLoading = false;
+  bool _isPickingPhoto = false;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.user.displayName);
     _bioController = TextEditingController(text: widget.user.bio);
+    _avatarUrl = widget.user.avatarUrl;
   }
 
   @override
@@ -32,6 +45,39 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     _nameController.dispose();
     _bioController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    if (_isLoading || _isPickingPhoto) return;
+
+    setState(() => _isPickingPhoto = true);
+    try {
+      final picked = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+
+      final rawBytes = await picked.readAsBytes();
+      final Uint8List compressed = await FlutterImageCompress.compressWithList(
+        rawBytes,
+        minWidth: 320,
+        minHeight: 320,
+        quality: 75,
+        format: CompressFormat.jpeg,
+      );
+
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(compressed)}';
+      if (!mounted) return;
+      setState(() => _avatarUrl = dataUri);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Gagal memilih foto: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _isPickingPhoto = false);
+    }
   }
 
   Future<void> _handleSave() async {
@@ -49,11 +95,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
     setState(() => _isLoading = true);
     try {
+      final displayName = _nameController.text.trim();
+      final bio = _bioController.text.trim();
+
       await _profileService.updateProfile(
         uid: uid,
-        displayName: _nameController.text.trim(),
-        bio: _bioController.text.trim(),
+        displayName: displayName,
+        bio: bio,
       );
+
+      if (_avatarUrl != widget.user.avatarUrl) {
+        await FirebaseFirestore.instance.collection('users').doc(uid).set({
+          'photoUrl': _avatarUrl,
+          'avatarUrl': _avatarUrl,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -65,8 +122,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           backgroundColor: NeoColors.ink,
         ),
       );
-      // The StreamProvider in ProfileScreen will re-emit with the new data
-      // automatically — no need to pass anything back.
       Navigator.pop(context);
     } catch (e) {
       if (!mounted) return;
@@ -143,7 +198,45 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Read-only username chip
+              Center(
+                child: Column(
+                  children: [
+                    UserAvatar(
+                      avatarUrl: _avatarUrl,
+                      fallbackText: _nameController.text.isNotEmpty
+                          ? _nameController.text
+                          : widget.user.displayName,
+                      size: 88,
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: NeoColors.ink, width: 3),
+                        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.zero),
+                        backgroundColor: NeoColors.white,
+                        foregroundColor: NeoColors.ink,
+                      ),
+                      onPressed: (_isLoading || _isPickingPhoto) ? null : _pickPhoto,
+                      icon: _isPickingPhoto
+                          ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: NeoColors.ink,
+                        ),
+                      )
+                          : const Icon(Icons.photo_library_outlined, size: 18),
+                      label: Text(
+                        _isPickingPhoto ? 'Processing...' : 'Change Profile Picture',
+                        style: NeoTextStyles.label.copyWith(fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
               if (widget.user.username.isNotEmpty) ...[
                 _buildLabel('USERNAME'),
                 Container(
@@ -175,6 +268,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 controller: _nameController,
                 style: NeoTextStyles.body,
                 decoration: _neoInputDecoration('Enter display name'),
+                onChanged: (_) => setState(() {}),
                 validator: (val) {
                   if (val == null || val.trim().isEmpty) {
                     return 'Name cannot be empty!';
@@ -226,13 +320,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       onPressed: _isLoading ? null : _handleSave,
                       child: _isLoading
                           ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3,
-                                color: NeoColors.ink,
-                              ),
-                            )
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 3,
+                          color: NeoColors.ink,
+                        ),
+                      )
                           : Text('SAVE', style: NeoTextStyles.button),
                     ),
                   ),
