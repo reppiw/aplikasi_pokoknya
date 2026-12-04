@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../../core/theme/app_theme.dart';
 import '../../models/user.dart';
 import '../../services/auth_service.dart';
@@ -30,7 +32,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
   final DatabaseService _db = DatabaseService();
   String? get _currentUserId => AuthService.instance.currentUser?.uid;
 
-  // 0 = MY FRIENDS, 1 = DISCOVER PEOPLE
+  // 0 = MY FRIENDS, 1 = REQUESTS, 2 = DISCOVER PEOPLE
   int _selectedTabIndex = 0;
 
   void _showSnackBar(String message, {bool isError = false}) {
@@ -94,8 +96,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       hintText: 'e.g. alex_rv',
                       prefixText: '@',
                       border: InputBorder.none,
-                      contentPadding:
-                      EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                     ),
                   ),
                 ),
@@ -105,9 +109,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     Expanded(
                       child: OutlinedButton(
                         style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: NeoColors.ink, width: 2),
+                          side: const BorderSide(
+                            color: NeoColors.ink,
+                            width: 2,
+                          ),
                           shape: const RoundedRectangleBorder(
-                              borderRadius: BorderRadius.zero),
+                            borderRadius: BorderRadius.zero,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () => Navigator.pop(ctx),
@@ -121,9 +129,13 @@ class _FriendsScreenState extends State<FriendsScreen> {
                           backgroundColor: NeoColors.accent,
                           foregroundColor: Colors.white,
                           elevation: 0,
-                          side: const BorderSide(color: NeoColors.ink, width: 2),
+                          side: const BorderSide(
+                            color: NeoColors.ink,
+                            width: 2,
+                          ),
                           shape: const RoundedRectangleBorder(
-                              borderRadius: BorderRadius.zero),
+                            borderRadius: BorderRadius.zero,
+                          ),
                           padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
                         onPressed: () {
@@ -132,8 +144,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
                         },
                         child: Text(
                           'TAMBAH',
-                          style: NeoTextStyles.label
-                              .copyWith(color: Colors.white),
+                          style: NeoTextStyles.label.copyWith(
+                            color: Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -167,10 +180,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
         backgroundColor: NeoColors.cream,
         elevation: 0,
         scrolledUnderElevation: 0,
-        title: Text(
-          'FRIENDS',
-          style: NeoTextStyles.h2.copyWith(fontSize: 20),
-        ),
+        title: Text('FRIENDS', style: NeoTextStyles.h2.copyWith(fontSize: 20)),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 14),
@@ -194,8 +204,10 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     SizedBox(width: 6),
                     Text(
                       'ADD',
-                      style:
-                      TextStyle(fontWeight: FontWeight.bold, fontSize: 11),
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -210,109 +222,225 @@ class _FriendsScreenState extends State<FriendsScreen> {
       ),
       body: uid == null
           ? Center(
-        child: Text(
-          'Silakan login terlebih dahulu.',
-          style: NeoTextStyles.body,
-        ),
-      )
-          : Column(
-        children: [
-          const ActiveRoomBanner(),
-
-          // ── Tabs: MY FRIENDS & DISCOVER ──────────────────────────────
-          Container(
-            padding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: const BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: NeoColors.ink, width: 2),
+              child: Text(
+                'Silakan login terlebih dahulu.',
+                style: NeoTextStyles.body,
               ),
-            ),
-            child: Row(
+            )
+          : Column(
               children: [
-                _buildFilterChip(index: 0, label: 'MY FRIENDS'),
-                const SizedBox(width: 8),
-                _buildFilterChip(index: 1, label: 'DISCOVER COMMUNITY'),
+                const ActiveRoomBanner(),
+
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: NeoColors.ink, width: 2),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        _buildFilterChip(index: 0, label: 'MY FRIENDS'),
+                        const SizedBox(width: 8),
+                        _buildFilterChip(index: 1, label: 'REQUESTS'),
+                        const SizedBox(width: 8),
+                        _buildFilterChip(index: 2, label: 'DISCOVER'),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // ── Live List from Firestore ────────────────────────────────
+                Expanded(
+                  child: _selectedTabIndex == 1
+                      ? StreamBuilder<List<AppUser>>(
+                          stream: _db.watchIncomingFriendRequests(uid),
+                          builder: (context, snapshot) {
+                            if (snapshot.hasError) {
+                              return _buildErrorState(snapshot.error!);
+                            }
+                            if (snapshot.connectionState ==
+                                    ConnectionState.waiting &&
+                                !snapshot.hasData) {
+                              return const Center(
+                                child: CircularProgressIndicator(
+                                  color: NeoColors.ink,
+                                ),
+                              );
+                            }
+                            return _buildRequestList(
+                              users: snapshot.data ?? const <AppUser>[],
+                              uid: uid,
+                            );
+                          },
+                        )
+                      : StreamBuilder<List<AppUser>>(
+                          stream: _db.watchFriends(uid),
+                          builder: (context, friendsSnapshot) {
+                            final friendsList =
+                                friendsSnapshot.data ?? const <AppUser>[];
+                            final friendIds = <String>{
+                              for (final f in friendsList) f.id,
+                            };
+
+                            if (_selectedTabIndex == 0) {
+                              if (friendsSnapshot.hasError) {
+                                return _buildErrorState(friendsSnapshot.error!);
+                              }
+                              if (friendsSnapshot.connectionState ==
+                                      ConnectionState.waiting &&
+                                  !friendsSnapshot.hasData) {
+                                return const Center(
+                                  child: CircularProgressIndicator(
+                                    color: NeoColors.ink,
+                                  ),
+                                );
+                              }
+                              return _buildUserList(
+                                users: friendsList,
+                                isMyFriend: true,
+                                uid: uid,
+                              );
+                            }
+
+                            return StreamBuilder<Set<String>>(
+                              stream: _db.watchOutgoingFriendRequestIds(uid),
+                              builder: (context, pendingSnapshot) {
+                                if (pendingSnapshot.hasError) {
+                                  return _buildErrorState(
+                                    pendingSnapshot.error!,
+                                  );
+                                }
+                                if (pendingSnapshot.connectionState ==
+                                        ConnectionState.waiting &&
+                                    !pendingSnapshot.hasData) {
+                                  return const Center(
+                                    child: CircularProgressIndicator(
+                                      color: NeoColors.ink,
+                                    ),
+                                  );
+                                }
+
+                                final pendingRequestIds =
+                                    pendingSnapshot.data ?? const <String>{};
+
+                                return StreamBuilder<List<AppUser>>(
+                                  stream: _db.watchAllUsers(excludeUserId: uid),
+                                  builder: (context, discoverSnapshot) {
+                                    if (discoverSnapshot.hasError) {
+                                      return _buildErrorState(
+                                        discoverSnapshot.error!,
+                                      );
+                                    }
+                                    if (discoverSnapshot.connectionState ==
+                                            ConnectionState.waiting &&
+                                        !discoverSnapshot.hasData) {
+                                      return const Center(
+                                        child: CircularProgressIndicator(
+                                          color: NeoColors.ink,
+                                        ),
+                                      );
+                                    }
+
+                                    final allUsers =
+                                        discoverSnapshot.data ??
+                                        const <AppUser>[];
+                                    final availableUsers = allUsers
+                                        .where(
+                                          (user) =>
+                                              !friendIds.contains(user.id) &&
+                                              !pendingRequestIds.contains(
+                                                user.id,
+                                              ),
+                                        )
+                                        .toList();
+
+                                    return _buildUserList(
+                                      users: availableUsers,
+                                      isMyFriend: false,
+                                      uid: uid,
+                                    );
+                                  },
+                                );
+                              },
+                            );
+                          },
+                        ),
+                ),
               ],
             ),
-          ),
-
-          // ── Live List from Firestore ────────────────────────────────
-          Expanded(
-            child: StreamBuilder<List<AppUser>>(
-              stream: _db.watchFriends(uid),
-              builder: (context, friendsSnapshot) {
-                final friendsList =
-                    friendsSnapshot.data ?? const <AppUser>[];
-                final friendIds = <String>{
-                  for (final f in friendsList) f.id,
-                };
-
-                if (_selectedTabIndex == 0) {
-                  if (friendsSnapshot.hasError) {
-                    return _buildErrorState(friendsSnapshot.error!);
-                  }
-                  if (friendsSnapshot.connectionState ==
-                      ConnectionState.waiting &&
-                      !friendsSnapshot.hasData) {
-                    return const Center(
-                      child: CircularProgressIndicator(
-                          color: NeoColors.ink),
-                    );
-                  }
-                  return _buildUserList(
-                    users: friendsList,
-                    isMyFriend: true,
-                    uid: uid,
-                  );
-                }
-
-                return StreamBuilder<List<AppUser>>(
-                  stream: _db.watchAllUsers(excludeUserId: uid),
-                  builder: (context, discoverSnapshot) {
-                    if (discoverSnapshot.hasError) {
-                      return _buildErrorState(discoverSnapshot.error!);
-                    }
-                    if (discoverSnapshot.connectionState ==
-                        ConnectionState.waiting &&
-                        !discoverSnapshot.hasData) {
-                      return const Center(
-                        child: CircularProgressIndicator(
-                            color: NeoColors.ink),
-                      );
-                    }
-
-                    final allUsers =
-                        discoverSnapshot.data ?? const <AppUser>[];
-                    final availableUsers = allUsers
-                        .where((u) => !friendIds.contains(u.id))
-                        .toList();
-
-                    return _buildUserList(
-                      users: availableUsers,
-                      isMyFriend: false,
-                      uid: uid,
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 
   Widget _buildErrorState(Object error) {
+    final message =
+        error is FirebaseException && error.code == 'permission-denied'
+        ? 'Akses Firestore ditolak. Pastikan firestore.rules terbaru sudah dipublikasikan.'
+        : 'Gagal memuat daftar: $error';
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Text(
-          'Gagal memuat daftar: $error',
+          message,
           style: NeoTextStyles.body,
           textAlign: TextAlign.center,
         ),
       ),
+    );
+  }
+
+  Widget _buildRequestList({
+    required List<AppUser> users,
+    required String uid,
+  }) {
+    if (users.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Text(
+            'BELUM ADA PERMINTAAN PERTEMANAN',
+            style: NeoTextStyles.h3.copyWith(fontSize: 16),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.of(context).padding.bottom + 80,
+      ),
+      itemCount: users.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final user = users[index];
+        return _FriendRequestTile(
+          user: user,
+          onAccept: () async {
+            await _db.acceptFriendRequest(
+              currentUserId: uid,
+              requesterId: user.id,
+            );
+            _showSnackBar('${user.displayName} sekarang menjadi temanmu.');
+          },
+          onReject: () async {
+            await _db.rejectFriendRequest(
+              currentUserId: uid,
+              requesterId: user.id,
+            );
+            _showSnackBar('Permintaan dari ${user.displayName} ditolak.');
+          },
+        );
+      },
     );
   }
 
@@ -342,9 +470,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                isMyFriend
-                    ? 'BELUM ADA TEMAN'
-                    : 'SEMUA PENGGUNA SUDAH BERTEMAN',
+                isMyFriend ? 'BELUM ADA TEMAN' : 'TIDAK ADA PENGGUNA BARU',
                 style: NeoTextStyles.h3.copyWith(fontSize: 16),
                 textAlign: TextAlign.center,
               ),
@@ -352,10 +478,12 @@ class _FriendsScreenState extends State<FriendsScreen> {
               Text(
                 isMyFriend
                     ? 'Gunakan tombol + ADD di atas untuk menambahkan teman via username.'
-                    : 'Tidak ada pengguna baru lain untuk ditambahkan saat ini.',
+                    : 'Pengguna yang tersedia sudah berteman atau permintaanmu masih menunggu persetujuan.',
                 textAlign: TextAlign.center,
-                style: NeoTextStyles.body
-                    .copyWith(fontSize: 12, color: Colors.grey[700]),
+                style: NeoTextStyles.body.copyWith(
+                  fontSize: 12,
+                  color: Colors.grey[700],
+                ),
               ),
             ],
           ),
@@ -381,23 +509,18 @@ class _FriendsScreenState extends State<FriendsScreen> {
           onChat: () {
             Navigator.push(
               context,
-              MaterialPageRoute(
-                builder: (_) => ChatScreen(friend: user),
-              ),
+              MaterialPageRoute(builder: (_) => ChatScreen(friend: user)),
             );
           },
           onAddFriend: () async {
-            final res = await _db.addFriendByUsername(
+            final res = await _db.sendFriendRequestById(
               currentUserId: uid,
-              username: user.username,
+              targetUserId: user.id,
             );
             _showSnackBar(res.message, isError: !res.success);
           },
           onRemoveFriend: () async {
-            await _db.removeFriend(
-              currentUserId: uid,
-              friendId: user.id,
-            );
+            await _db.removeFriend(currentUserId: uid, friendId: user.id);
             _showSnackBar('${user.displayName} dihapus dari daftar teman.');
           },
         );
@@ -530,6 +653,107 @@ class _FriendTile extends StatelessWidget {
   }
 
   Widget _buildIconButton({
+    required IconData icon,
+    required String tooltip,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: color,
+            border: NeoBorder.thin,
+            boxShadow: NeoShadows.s,
+          ),
+          child: Icon(icon, color: NeoColors.ink, size: 20),
+        ),
+      ),
+    );
+  }
+}
+
+class _FriendRequestTile extends StatelessWidget {
+  const _FriendRequestTile({
+    required this.user,
+    required this.onAccept,
+    required this.onReject,
+  });
+
+  final AppUser user;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = user.displayName.isNotEmpty
+        ? user.displayName
+        : (user.username.isNotEmpty ? user.username : 'User');
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: NeoColors.white,
+        border: NeoBorder.thick,
+        boxShadow: NeoShadows.s,
+      ),
+      child: Row(
+        children: [
+          UserAvatar(
+            avatarUrl: user.avatarUrl,
+            fallbackText: name,
+            size: 46,
+            backgroundColor: _colorFor(name),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  style: NeoTextStyles.body.copyWith(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  user.username.isNotEmpty ? '@${user.username}' : '',
+                  style: NeoTextStyles.body.copyWith(
+                    fontSize: 12,
+                    color: NeoColors.ink.withValues(alpha: 0.6),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          _buildAction(
+            icon: Icons.close_rounded,
+            tooltip: 'Tolak',
+            color: NeoColors.cream,
+            onTap: onReject,
+          ),
+          const SizedBox(width: 8),
+          _buildAction(
+            icon: Icons.check_rounded,
+            tooltip: 'Terima',
+            color: NeoColors.secondary,
+            onTap: onAccept,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAction({
     required IconData icon,
     required String tooltip,
     required Color color,

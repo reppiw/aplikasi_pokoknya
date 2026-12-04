@@ -83,9 +83,11 @@ class DatabaseService {
     return _groupsCollection()
         .where('memberIds', arrayContains: userId)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => Group.fromFirestore(doc.id, doc.data()))
-            .toList());
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => Group.fromFirestore(doc.id, doc.data()))
+              .toList(),
+        );
   }
 
   /// Stream all public (open) groups for discovery.
@@ -93,9 +95,11 @@ class DatabaseService {
     return _groupsCollection()
         .where('isPrivate', isEqualTo: false)
         .snapshots()
-        .map((snapshot) => snapshot.docs
-            .map((doc) => Group.fromFirestore(doc.id, doc.data()))
-            .toList());
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => Group.fromFirestore(doc.id, doc.data()))
+              .toList(),
+        );
   }
 
   /// Watch a single group document for real-time updates.
@@ -169,9 +173,7 @@ class DatabaseService {
       return (
         success: true,
         message: 'Berhasil bergabung dengan grup ${group.name}!',
-        group: group.copyWith(
-          memberIds: [...group.memberIds, userId],
-        ),
+        group: group.copyWith(memberIds: [...group.memberIds, userId]),
       );
     }
   }
@@ -283,9 +285,7 @@ class DatabaseService {
     final List<AppUser> users = [];
     final chunks = <List<String>>[];
     for (var i = 0; i < userIds.length; i += 30) {
-      chunks.add(
-        userIds.sublist(i, min(i + 30, userIds.length)),
-      );
+      chunks.add(userIds.sublist(i, min(i + 30, userIds.length)));
     }
 
     for (final chunk in chunks) {
@@ -304,49 +304,241 @@ class DatabaseService {
 
   // ── Friends & Users ─────────────────────────────────────────────────────────
 
-  /// Add a friend using their unique [username].
+  /// Send a friend request to the owner of [username].
   Future<({bool success, String message, AppUser? user})> addFriendByUsername({
     required String currentUserId,
     required String username,
   }) async {
     final cleanUsername = username.trim().toLowerCase();
     if (cleanUsername.isEmpty) {
-      return (success: false, message: 'Username tidak boleh kosong.', user: null);
+      return (
+        success: false,
+        message: 'Username tidak boleh kosong.',
+        user: null,
+      );
     }
 
-    final usernameDoc = await _firestore.collection('usernames').doc(cleanUsername).get();
+    final usernameDoc = await _firestore
+        .collection('usernames')
+        .doc(cleanUsername)
+        .get();
     if (!usernameDoc.exists || usernameDoc.data() == null) {
-      return (success: false, message: 'Pengguna "@$cleanUsername" tidak ditemukan.', user: null);
+      return (
+        success: false,
+        message: 'Pengguna "@$cleanUsername" tidak ditemukan.',
+        user: null,
+      );
     }
 
     final targetUid = (usernameDoc.data()!['uid'] as String? ?? '').trim();
     if (targetUid.isEmpty) {
-      return (success: false, message: 'Profil pengguna tidak valid.', user: null);
+      return (
+        success: false,
+        message: 'Profil pengguna tidak valid.',
+        user: null,
+      );
     }
 
     if (targetUid == currentUserId) {
-      return (success: false, message: 'Kamu tidak bisa menambahkan dirimu sendiri.', user: null);
+      return (
+        success: false,
+        message: 'Kamu tidak bisa menambahkan dirimu sendiri.',
+        user: null,
+      );
     }
 
-    // Add target to current user's friendIds list
-    await _firestore.collection('users').doc(currentUserId).set({
-      'friendIds': FieldValue.arrayUnion([targetUid]),
-    }, SetOptions(merge: true));
+    return sendFriendRequestById(
+      currentUserId: currentUserId,
+      targetUserId: targetUid,
+    );
+  }
 
-    final targetProfile = await _firestore.collection('users').doc(targetUid).get();
-    final targetUser = targetProfile.exists && targetProfile.data() != null
-        ? AppUser.fromFirestore(targetUid, targetProfile.data()!)
-        : null;
+  /// Send a friend request directly by user ID, including Google users without
+  /// a registered username.
+  Future<({bool success, String message, AppUser? user})>
+  sendFriendRequestById({
+    required String currentUserId,
+    required String targetUserId,
+  }) async {
+    final targetUid = targetUserId.trim();
+    if (targetUid.isEmpty) {
+      return (
+        success: false,
+        message: 'Profil pengguna tidak valid.',
+        user: null,
+      );
+    }
+    if (targetUid == currentUserId) {
+      return (
+        success: false,
+        message: 'Kamu tidak bisa menambahkan dirimu sendiri.',
+        user: null,
+      );
+    }
+
+    final targetProfile = await _firestore
+        .collection('users')
+        .doc(targetUid)
+        .get();
+    if (!targetProfile.exists || targetProfile.data() == null) {
+      return (
+        success: false,
+        message: 'Profil pengguna tidak ditemukan.',
+        user: null,
+      );
+    }
+    final targetUser = AppUser.fromFirestore(targetUid, targetProfile.data()!);
+
+    final requestRef = _friendRequestRef(currentUserId, targetUid);
+    final reverseRequestRef = _friendRequestRef(targetUid, currentUserId);
+    final currentUserRef = _firestore.collection('users').doc(currentUserId);
+
+    final result = await _firestore.runTransaction((transaction) async {
+      final currentUserSnapshot = await transaction.get(currentUserRef);
+      final outgoingSnapshot = await transaction.get(requestRef);
+      final incomingSnapshot = await transaction.get(reverseRequestRef);
+      final existingFriendIds = List<String>.from(
+        currentUserSnapshot.data()?['friendIds'] ?? [],
+      );
+
+      if (existingFriendIds.contains(targetUid)) {
+        return 'Kalian sudah berteman.';
+      }
+      if (incomingSnapshot.exists &&
+          incomingSnapshot.data()?['status'] == 'pending') {
+        return 'Pengguna ini sudah mengirim permintaan. Lihat tab REQUESTS.';
+      }
+      if (outgoingSnapshot.exists &&
+          outgoingSnapshot.data()?['status'] == 'pending') {
+        return 'Permintaan pertemanan masih menunggu persetujuan.';
+      }
+
+      transaction.set(requestRef, {
+        'senderId': currentUserId,
+        'receiverId': targetUid,
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return null;
+    });
+
+    if (result != null) {
+      return (success: false, message: result, user: targetUser);
+    }
 
     final displayName = targetUser?.displayName.isNotEmpty == true
         ? targetUser!.displayName
-        : '@$cleanUsername';
+        : targetUser.username.isNotEmpty
+        ? '@${targetUser.username}'
+        : 'pengguna ini';
 
     return (
       success: true,
-      message: '$displayName berhasil ditambahkan sebagai teman!',
+      message: 'Permintaan pertemanan dikirim ke $displayName.',
       user: targetUser,
     );
+  }
+
+  DocumentReference<Map<String, dynamic>> _friendRequestRef(
+    String senderId,
+    String receiverId,
+  ) {
+    return _firestore
+        .collection('friend_requests')
+        .doc(senderId)
+        .collection('outgoing')
+        .doc(receiverId);
+  }
+
+  /// Watch pending friend requests received by [userId].
+  Stream<List<AppUser>> watchIncomingFriendRequests(String userId) {
+    return _firestore
+        .collectionGroup('outgoing')
+        .where('receiverId', isEqualTo: userId)
+        .where('status', isEqualTo: 'pending')
+        .snapshots()
+        .asyncMap(
+          (snapshot) => fetchUsers(
+            snapshot.docs
+                .map((doc) => doc.data()['senderId'] as String)
+                .toList(),
+          ),
+        );
+  }
+
+  /// Watch IDs of users with an outgoing pending request from [userId].
+  Stream<Set<String>> watchOutgoingFriendRequestIds(String userId) {
+    return _firestore
+        .collection('friend_requests')
+        .doc(userId)
+        .collection('outgoing')
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .where((doc) => doc.data()['status'] == 'pending')
+              .map((doc) => doc.id)
+              .toSet(),
+        );
+  }
+
+  /// Accept a pending friend request and add both users to each other's list.
+  Future<void> acceptFriendRequest({
+    required String currentUserId,
+    required String requesterId,
+  }) async {
+    final requestRef = _friendRequestRef(requesterId, currentUserId);
+    final currentUserRef = _firestore.collection('users').doc(currentUserId);
+    final requesterRef = _firestore.collection('users').doc(requesterId);
+
+    await _firestore.runTransaction((transaction) async {
+      final requestSnapshot = await transaction.get(requestRef);
+      final currentUserSnapshot = await transaction.get(currentUserRef);
+      final requesterSnapshot = await transaction.get(requesterRef);
+
+      if (!requestSnapshot.exists ||
+          requestSnapshot.data()?['status'] != 'pending') {
+        throw StateError('Permintaan pertemanan ini sudah tidak tersedia.');
+      }
+      if (!currentUserSnapshot.exists || !requesterSnapshot.exists) {
+        throw StateError('Profil pengguna tidak ditemukan.');
+      }
+
+      final currentFriendIds = List<String>.from(
+        currentUserSnapshot.data()?['friendIds'] ?? [],
+      );
+      final requesterFriendIds = List<String>.from(
+        requesterSnapshot.data()?['friendIds'] ?? [],
+      );
+
+      transaction.update(requestRef, {'status': 'accepted'});
+      if (!currentFriendIds.contains(requesterId)) {
+        transaction.set(currentUserRef, {
+          'friendIds': FieldValue.arrayUnion([requesterId]),
+        }, SetOptions(merge: true));
+      }
+      if (!requesterFriendIds.contains(currentUserId)) {
+        transaction.set(requesterRef, {
+          'friendIds': FieldValue.arrayUnion([currentUserId]),
+        }, SetOptions(merge: true));
+      }
+    });
+  }
+
+  /// Reject a pending friend request.
+  Future<void> rejectFriendRequest({
+    required String currentUserId,
+    required String requesterId,
+  }) async {
+    final requestRef = _friendRequestRef(requesterId, currentUserId);
+
+    await _firestore.runTransaction((transaction) async {
+      final requestSnapshot = await transaction.get(requestRef);
+      if (!requestSnapshot.exists ||
+          requestSnapshot.data()?['status'] != 'pending') {
+        throw StateError('Permintaan pertemanan ini sudah tidak tersedia.');
+      }
+      transaction.delete(requestRef);
+    });
   }
 
   /// Remove a friend from the current user's friend list.
@@ -361,12 +553,16 @@ class DatabaseService {
 
   /// Watch friends of [currentUserId].
   Stream<List<AppUser>> watchFriends(String currentUserId) {
-    return _firestore.collection('users').doc(currentUserId).snapshots().asyncMap((snap) async {
-      if (!snap.exists || snap.data() == null) return <AppUser>[];
-      final friendIds = List<String>.from(snap.data()!['friendIds'] ?? []);
-      if (friendIds.isEmpty) return <AppUser>[];
-      return fetchUsers(friendIds);
-    });
+    return _firestore
+        .collection('users')
+        .doc(currentUserId)
+        .snapshots()
+        .asyncMap((snap) async {
+          if (!snap.exists || snap.data() == null) return <AppUser>[];
+          final friendIds = List<String>.from(snap.data()!['friendIds'] ?? []);
+          if (friendIds.isEmpty) return <AppUser>[];
+          return fetchUsers(friendIds);
+        });
   }
 
   /// Watch all registered users (excluding current user), useful for discovery.
