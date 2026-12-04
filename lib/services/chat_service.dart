@@ -39,7 +39,8 @@ class ChatService {
 
   // Stream realtime daftar pesan di dalam chat room
   Stream<QuerySnapshot> getMessages(String receiverId) {
-    final currentUserId = _auth.currentUser?.uid ?? 'demo-user-1';
+    final currentUserId = _auth.currentUser?.uid;
+    if (currentUserId == null) return const Stream.empty();
     final chatRoomId = getChatRoomId(currentUserId, receiverId);
 
     return _firestore

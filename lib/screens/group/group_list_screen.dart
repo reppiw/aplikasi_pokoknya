@@ -32,8 +32,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
   final TextEditingController _searchController = TextEditingController();
   final DatabaseService _db = DatabaseService();
 
-  String get _currentUserId =>
-      AuthService.instance.currentUser?.uid ?? 'demo-user-1';
+  String? get _currentUserId => AuthService.instance.currentUser?.uid;
 
   String _searchQuery = '';
   int _tabIndex = 0; // 0 = My Groups, 1 = Explore Public
@@ -87,10 +86,15 @@ class _GroupListScreenState extends State<GroupListScreen> {
     }
 
     if (result != null && result.isNotEmpty && mounted) {
+      final uid = _currentUserId;
+      if (uid == null) {
+        _showSnackBar('Silakan login terlebih dahulu.', isError: true);
+        return;
+      }
       try {
         final group = await _db.createGroup(
           name: result,
-          creatorId: _currentUserId,
+          creatorId: uid,
         );
         _showSnackBar('Grup "${group.name}" dibuat! Kode: ${group.joinCode}');
         if (mounted) {
@@ -126,10 +130,15 @@ class _GroupListScreenState extends State<GroupListScreen> {
     }
 
     if (result != null && result.isNotEmpty && mounted) {
+      final uid = _currentUserId;
+      if (uid == null) {
+        _showSnackBar('Silakan login terlebih dahulu.', isError: true);
+        return;
+      }
       try {
         final res = await _db.joinGroupByCode(
           code: result,
-          userId: _currentUserId,
+          userId: uid,
         );
         _showSnackBar(res.message, isError: !res.success);
 
@@ -201,7 +210,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
               Expanded(
                 child: StreamBuilder<List<Group>>(
                   stream: _tabIndex == 0
-                      ? _db.watchUserGroups(_currentUserId)
+                      ? _db.watchUserGroups(_currentUserId ?? '')
                       : _db.watchPublicGroups(),
                   builder: (context, snapshot) {
                     if (snapshot.connectionState == ConnectionState.waiting &&
@@ -236,7 +245,7 @@ class _GroupListScreenState extends State<GroupListScreen> {
                         final group = filtered[index];
                         return _GroupListTile(
                           group: group,
-                          currentUserId: _currentUserId,
+                          currentUserId: _currentUserId ?? '',
                         );
                       },
                     );

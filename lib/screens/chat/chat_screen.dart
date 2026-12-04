@@ -18,7 +18,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final TextEditingController _messageController = TextEditingController();
   final ChatService _chatService = ChatService();
   final String _currentUserId =
-      FirebaseAuth.instance.currentUser?.uid ?? 'demo-user-1';
+      FirebaseAuth.instance.currentUser?.uid ?? '';
 
   @override
   void dispose() {

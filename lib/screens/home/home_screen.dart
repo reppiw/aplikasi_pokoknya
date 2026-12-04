@@ -32,8 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final DatabaseService _db = DatabaseService();
   String _searchQuery = '';
 
-  String get _currentUserId =>
-      AuthService.instance.currentUser?.uid ?? 'demo-user-1';
+  String? get _currentUserId => AuthService.instance.currentUser?.uid;
 
   @override
   void initState() {
@@ -57,10 +56,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _showNotificationsSheet() async {
-    final userGroups = await _db.watchUserGroups(_currentUserId).first;
+    final uid = _currentUserId;
+    if (uid == null) return;
+    final userGroups = await _db.watchUserGroups(uid).first;
     if (!mounted) return;
     final pendingGroups = userGroups
-        .where((g) => g.isAdmin(_currentUserId) && g.pendingMemberIds.isNotEmpty)
+        .where((g) => g.isAdmin(uid) && g.pendingMemberIds.isNotEmpty)
         .toList();
 
     showModalBottomSheet(
@@ -251,7 +252,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 SliverToBoxAdapter(
                   child: StreamBuilder<List<Group>>(
-                    stream: _db.watchUserGroups(_currentUserId),
+                    stream: _db.watchUserGroups(_currentUserId ?? ''),
                     builder: (context, snapshot) {
                       final groups = _filterGroups(snapshot.data ?? []);
                       if (groups.isEmpty) {
