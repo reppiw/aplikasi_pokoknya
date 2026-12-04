@@ -77,7 +77,7 @@ class GroqService {
     final content =
         json['choices'][0]['message']['content'] as String;
 
-    debugPrint('Groq raw response:\n$content');
+    if (kDebugMode) debugPrint('Groq raw response:\n$content');
 
     return _parseRooms(content);
   }
@@ -220,8 +220,10 @@ IMPORTANT:
 
       return rooms;
     } catch (e) {
-      debugPrint('Failed to parse Groq response: $e');
-      debugPrint('Raw content: $content');
+      if (kDebugMode) {
+        debugPrint('Failed to parse Groq response: $e');
+        debugPrint('Raw content: $content');
+      }
       throw Exception(
           'Could not parse AI response into rooms. The model may have returned '
           'an unexpected format. Please try again.');
