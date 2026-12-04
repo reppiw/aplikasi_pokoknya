@@ -736,10 +736,6 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
                       child: Container(
                         width: _gridWidth,
                         height: _gridHeight,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFC9AE8B),
-                          border: Border.all(color: const Color(0xFF765442), width: kTileSize),
-                        ),
                         child: CustomPaint(
                           painter: _GridTilePainter(),
                           child: Stack(
