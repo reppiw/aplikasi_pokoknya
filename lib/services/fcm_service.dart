@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -15,11 +16,18 @@ class FcmService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
+  bool _initialized = false;
+  StreamSubscription<User?>? _authSubscription;
+  StreamSubscription<String>? _tokenRefreshSubscription;
+
   String? _cachedOAuthTokenData;
   DateTime? _cachedOAuthTokenExpiry;
 
-  /// Initialize FCM: request permission, retrieve token, listen for refreshes.
+  /// Initialize FCM: request permission, retrieve token, listen for refreshes
+  /// and auth state changes so tokens are saved even if login happens later.
   Future<void> initialize() async {
+    if (_initialized) return;
+
     // Request notification permissions (required on iOS, polite on Android 13+)
     final settings = await _messaging.requestPermission(
       alert: true,
@@ -38,13 +46,31 @@ class FcmService {
       return;
     }
 
-    // Retrieve and store the FCM token
+    _initialized = true;
+
+    // Retrieve and store the FCM token if already signed in
     await _retrieveAndStoreToken();
 
+    // Re-sync FCM token whenever a user signs in (handles startup-before-login)
+    _authSubscription = _auth.authStateChanges().listen((user) {
+      if (user != null) {
+        _retrieveAndStoreToken();
+      }
+    });
+
     // Listen for token refreshes (rare but possible)
-    _messaging.onTokenRefresh.listen((newToken) {
+    _tokenRefreshSubscription = _messaging.onTokenRefresh.listen((newToken) {
       _storeTokenForCurrentUser(newToken);
     });
+  }
+
+  /// Cancel active listeners (useful for cleanup or testing).
+  Future<void> dispose() async {
+    await _authSubscription?.cancel();
+    await _tokenRefreshSubscription?.cancel();
+    _authSubscription = null;
+    _tokenRefreshSubscription = null;
+    _initialized = false;
   }
 
   Future<void> _retrieveAndStoreToken() async {
