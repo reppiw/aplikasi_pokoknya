@@ -1,6 +1,7 @@
 class RoomHistoryItem {
   final String roomId;
   final String roomName;
+  final String groupId;
   final String groupName;
   final DateTime joinedAt;
   final DateTime? leftAt; // Null jika saat ini masih di dalam room
@@ -10,6 +11,7 @@ class RoomHistoryItem {
   const RoomHistoryItem({
     required this.roomId,
     required this.roomName,
+    required this.groupId,
     required this.groupName,
     required this.joinedAt,
     this.leftAt,
@@ -19,6 +21,7 @@ class RoomHistoryItem {
     return RoomHistoryItem(
       roomId: roomId,
       roomName: roomName,
+      groupId: groupId,
       groupName: groupName,
       joinedAt: joinedAt,
       leftAt: leftAt ?? this.leftAt,

@@ -17,6 +17,7 @@ class OfficeGame extends FlameGame {
     required this.userId,
     required this.username,
     required List<Room> rooms,
+    this.groupId,
     this.groupName,
     this.initialAvatarStates = const [],
     this.initialPosition,
@@ -26,6 +27,7 @@ class OfficeGame extends FlameGame {
 
   final String userId;
   final String username;
+  final String? groupId;
   final String? groupName;
   final List<Room> _rooms;
   final List<AvatarState> initialAvatarStates;
@@ -154,10 +156,11 @@ class OfficeGame extends FlameGame {
   void _onRoomChanged(String? roomId) {
     activeRoomNotifier.value = roomId;
     final sm = RoomSessionManager();
-    if (roomId != null) {
+    if (roomId != null && groupId != null) {
       sm.joinRoom(
         roomId: roomId,
         roomName: _roomDisplayName(roomId),
+        groupId: groupId!,
         groupName: groupName ?? 'office',
       );
     } else {

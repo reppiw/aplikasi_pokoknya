@@ -75,3 +75,6 @@ GoogleService-Info.plist
 /unity/csc.rsp
 /unity/.vs/
 /unity/Assembly-CSharp*
+
+# ── FCM service account key (contains private key — NEVER commit) ─────────────
+assets/service_account.json

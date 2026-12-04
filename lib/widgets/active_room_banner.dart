@@ -53,6 +53,7 @@ class ActiveRoomBanner extends StatelessWidget {
                           widthTiles: 14,
                           heightTiles: 18,
                         ),
+                        groupId: activeRoom.groupId,
                         groupName: activeRoom.groupName,
                       ),
                     ),

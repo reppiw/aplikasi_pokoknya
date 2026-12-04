@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../models/room.dart';
 import '../models/room_history_item.dart';
+import 'room_presence_service.dart';
 
 class ActiveRoomSession {
   final Room room;
@@ -28,13 +29,18 @@ class RoomSessionManager extends ChangeNotifier {
   bool isInRoom(String roomId) => _activeRoom?.roomId == roomId;
 
   /// Masuk ke room baru. Jika sedang di room lain, otomatis keluar dari room sebelumnya.
-  void joinRoom({required String roomId, required String roomName, required String groupName}) {
+  void joinRoom({
+    required String roomId,
+    required String roomName,
+    required String groupId,
+    required String groupName,
+  }) {
     // Jika sudah di room ini, tidak perlu lakukan apa-apa
     if (_activeRoom?.roomId == roomId) return;
 
     final now = DateTime.now();
 
-    // 1. Jika sedang di room lain, keluarkan dulu & catat jam keluarya
+    // 1. Jika sedang di room lain, keluarkan dulu & catat jam keluarnya
     if (_activeRoom != null) {
       leaveCurrentRoom();
     }
@@ -43,12 +49,17 @@ class RoomSessionManager extends ChangeNotifier {
     final newSession = RoomHistoryItem(
       roomId: roomId,
       roomName: roomName,
+      groupId: groupId,
       groupName: groupName,
       joinedAt: now,
     );
 
     _activeRoom = newSession;
     _history.insert(0, newSession);
+
+    // 3. Write presence to Firestore (fire-and-forget)
+    RoomPresenceService.instance.joinRoom(groupId: groupId, roomId: roomId);
+
     notifyListeners();
   }
 
@@ -62,6 +73,9 @@ class RoomSessionManager extends ChangeNotifier {
     if (index >= 0) {
       _history[index] = _history[index].copyWith(leftAt: now);
     }
+
+    // Clear Firestore presence
+    RoomPresenceService.instance.leaveRoom();
 
     _activeRoom = null;
     notifyListeners();

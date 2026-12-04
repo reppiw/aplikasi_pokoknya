@@ -10,6 +10,7 @@ import 'providers/auth_provider.dart';
 import 'screens/auth/login_screen.dart';
 import 'screens/shell_screen.dart';
 import 'screens/opening_screen.dart';
+import 'services/fcm_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,6 +19,8 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    // Initialize FCM — must come after Firebase.initializeApp
+    await FcmService.instance.initialize();
   } catch (error, stackTrace) {
     firebaseInitializationError = error;
     debugPrint('Firebase initialization failed: $error\n$stackTrace');

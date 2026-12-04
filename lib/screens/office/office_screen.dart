@@ -11,6 +11,7 @@ import '../../models/room.dart';
 import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
+import '../../services/room_ping_service.dart';
 
 /// The virtual office screen — hosts the Flame game inside a Flutter scaffold.
 ///
@@ -147,6 +148,7 @@ class _OfficeScreenState extends State<OfficeScreen>
       userId: userId,
       username: _currentUsername,
       rooms: rooms,
+      groupId: widget.groupId,
       groupName: widget.groupName,
       initialAvatarStates: _avatarStates,
       initialPosition: startPosition,
@@ -375,6 +377,10 @@ class _RoomBannerState extends State<_RoomBanner>
   late final Animation<Offset> _slide;
   String? _roomId;
 
+  Duration _cooldownRemaining = Duration.zero;
+  Timer? _cooldownTimer;
+  bool _isPinging = false;
+
   /// Static meta for the original 4 default rooms.
   static const _defaultMeta = {
     'free': (label: 'LOUNGE', color: Color(0xFFB8E4C9), emoji: '☕'),
@@ -405,6 +411,7 @@ class _RoomBannerState extends State<_RoomBanner>
   @override
   void dispose() {
     widget.game.activeRoomNotifier.removeListener(_onRoomChanged);
+    _cooldownTimer?.cancel();
     _anim.dispose();
     super.dispose();
   }
@@ -415,9 +422,86 @@ class _RoomBannerState extends State<_RoomBanner>
     setState(() => _roomId = roomId);
     if (roomId != null) {
       _anim.forward();
+      _refreshCooldown();
     } else {
       _anim.reverse();
+      _cooldownTimer?.cancel();
     }
+  }
+
+  Future<void> _refreshCooldown() async {
+    final groupId = widget.game.groupId;
+    if (groupId == null || _roomId == null) return;
+
+    final remaining = await RoomPingService.instance.remainingCooldown(
+      groupId: groupId,
+      roomId: _roomId!,
+    );
+    if (!mounted) return;
+    setState(() => _cooldownRemaining = remaining);
+
+    if (remaining > Duration.zero) {
+      _startCooldownTick();
+    }
+  }
+
+  void _startCooldownTick() {
+    _cooldownTimer?.cancel();
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final newRemaining = _cooldownRemaining - const Duration(seconds: 1);
+      if (newRemaining <= Duration.zero) {
+        _cooldownTimer?.cancel();
+        setState(() => _cooldownRemaining = Duration.zero);
+      } else {
+        setState(() => _cooldownRemaining = newRemaining);
+      }
+    });
+  }
+
+  Future<void> _sendPing() async {
+    if (_isPinging || _cooldownRemaining > Duration.zero) return;
+
+    final groupId = widget.game.groupId;
+    if (groupId == null || _roomId == null) return;
+
+    final matchedRoom = widget.rooms.where((r) => r.id == _roomId).firstOrNull;
+    final roomName = matchedRoom?.name ?? _roomId!;
+
+    setState(() => _isPinging = true);
+
+    // Capture messenger before async gap
+    final messenger = ScaffoldMessenger.of(context);
+
+    final result = await RoomPingService.instance.pingRoom(
+      groupId: groupId,
+      roomId: _roomId!,
+      roomName: roomName,
+    );
+
+    if (!mounted) return;
+    setState(() => _isPinging = false);
+
+    if (result.success) {
+      await _refreshCooldown();
+      _startCooldownTick();
+    }
+
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result.message, style: NeoTextStyles.label),
+          backgroundColor: result.success ? NeoColors.ink : NeoColors.accent,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  String _formatCooldown(Duration d) {
+    final m = d.inMinutes;
+    final s = d.inSeconds % 60;
+    return '${m}m ${s}s';
   }
 
   @override
@@ -436,6 +520,7 @@ class _RoomBannerState extends State<_RoomBanner>
     );
 
     final topPad = MediaQuery.of(context).padding.top + 52 + 12;
+    final canPing = _cooldownRemaining == Duration.zero && !_isPinging;
 
     return SlideTransition(
       position: _slide,
@@ -445,32 +530,82 @@ class _RoomBannerState extends State<_RoomBanner>
           SizedBox(height: topPad),
           Container(
             margin: const EdgeInsets.symmetric(horizontal: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: meta.color,
               border: NeoBorder.thick,
               boxShadow: NeoShadows.l,
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(meta.emoji, style: const TextStyle(fontSize: 24)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'YOU ENTERED',
-                        style: NeoTextStyles.label.copyWith(fontSize: 9),
+                Row(
+                  children: [
+                    Text(meta.emoji, style: const TextStyle(fontSize: 24)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'YOU ENTERED',
+                            style: NeoTextStyles.label.copyWith(fontSize: 9),
+                          ),
+                          Text(
+                            meta.label,
+                            style: NeoTextStyles.h3,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      Text(
-                        meta.label,
-                        style: NeoTextStyles.h3,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                GestureDetector(
+                  onTap: canPing ? _sendPing : null,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: canPing ? NeoColors.ink : NeoColors.ink.withValues(alpha: 0.4),
+                      border: NeoBorder.thin,
+                      boxShadow: canPing ? NeoShadows.s : [],
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (_isPinging)
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: NeoColors.white,
+                            ),
+                          )
+                        else
+                          const Icon(
+                            Icons.campaign_rounded,
+                            color: NeoColors.white,
+                            size: 16,
+                          ),
+                        const SizedBox(width: 8),
+                        Text(
+                          _isPinging
+                              ? 'PINGING...'
+                              : (_cooldownRemaining > Duration.zero
+                                  ? 'PING (${_formatCooldown(_cooldownRemaining)})'
+                                  : 'PING ALL IN ROOM'),
+                          style: NeoTextStyles.label.copyWith(
+                            color: NeoColors.white,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],

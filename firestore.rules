@@ -100,6 +100,12 @@ service cloud.firestore {
           && (get(/databases/$(database)/documents/groups/$(groupId)).data.ownerId == request.auth.uid
               || request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.adminIds);
       }
+
+      // Room presence — users can write/read their own presence, group members can read all
+      match /roomPresence/{userId} {
+        allow read: if request.auth != null;
+        allow write: if request.auth != null && request.auth.uid == userId;
+      }
     }
 
     // 1-on-1 Chat rooms & messages
