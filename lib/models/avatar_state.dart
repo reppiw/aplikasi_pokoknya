@@ -31,8 +31,8 @@ class AvatarState {
     return AvatarState(
       userId: uid,
       username: map['username'] as String? ?? (uid.isNotEmpty ? uid : 'Guest'),
-      x: (map['x'] as num).toDouble(),
-      y: (map['y'] as num).toDouble(),
+      x: (map['x'] as num?)?.toDouble() ?? 0.0,
+      y: (map['y'] as num?)?.toDouble() ?? 0.0,
       roomId: map['roomId'] as String? ?? '',
       isOnline: map['isOnline'] as bool? ?? false,
       lastUpdated: DateTime.fromMillisecondsSinceEpoch(
