@@ -8,6 +8,7 @@ import '../../providers/user_profile_provider.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 import 'edit_profile_screen.dart';
+import '../../screens/room_editor/room_history_screen.dart';
 import '../../widgets/grid_background.dart';
 import '../../widgets/neo_pressable.dart';
 
@@ -358,6 +359,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   child: _MenuSection(
                     title: 'SUPPORT',
                     items: [
+                      _MenuItem(
+                        Icons.history_rounded,
+                        'Room History',
+                        NeoColors.secondary,
+                        () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RoomHistoryScreen(),
+                          ),
+                        ),
+                      ),
                       _MenuItem(
                         Icons.help_outline,
                         'Help & Support',

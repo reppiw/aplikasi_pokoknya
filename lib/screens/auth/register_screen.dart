@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../services/auth_service.dart';
+import '../../services/avatar_service.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -20,6 +21,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isPhotoStep = false;
   bool _obscurePassword = true;
   bool _isLoading = false;
+  String? _pickedAvatarDataUri;
 
   @override
   void dispose() {
@@ -39,6 +41,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _showAgeError = false;
       _isPhotoStep = true;
     });
+  }
+
+  Future<void> _pickPhoto() async {
+    try {
+      final uri = await AvatarService.instance.pickAndSaveAvatar();
+      if (uri != null && mounted) {
+        setState(() => _pickedAvatarDataUri = uri);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal memilih foto: $e')));
+      }
+    }
   }
 
   Future<void> _finishRegistration() async {
@@ -236,6 +252,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildPhotoStep() {
+    final hasPhoto = _pickedAvatarDataUri != null;
+
     return Column(
       key: const ValueKey('register-photo'),
       mainAxisSize: MainAxisSize.min,
@@ -256,17 +274,19 @@ class _RegisterScreenState extends State<RegisterScreen> {
             shape: BoxShape.circle,
             border: Border.all(color: NeoColors.ink, width: 4),
           ),
-          child: const Icon(Icons.person_outline, size: 64),
+          clipBehavior: Clip.antiAlias,
+          child: hasPhoto
+              ? Image.memory(
+                  Uri.parse(_pickedAvatarDataUri!).data!.contentAsBytes(),
+                  fit: BoxFit.cover,
+                )
+              : const Icon(Icons.person_outline, size: 64),
         ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
-          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Pilihan foto profil belum tersedia.'),
-            ),
-          ),
+          onPressed: _isLoading ? null : _pickPhoto,
           icon: const Icon(Icons.photo_camera_outlined),
-          label: const Text('PILIH FOTO'),
+          label: Text(hasPhoto ? 'GANTI FOTO' : 'PILIH FOTO'),
         ),
         const SizedBox(height: 12),
         ElevatedButton(
@@ -276,7 +296,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   dimension: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('LEWATI'),
+              : Text(hasPhoto ? 'SELESAI' : 'LEWATI'),
         ),
       ],
     );

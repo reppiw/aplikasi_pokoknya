@@ -52,12 +52,6 @@ class _RoomDetailScreenState extends State<RoomDetailScreen> {
           style: NeoTextStyles.h3.copyWith(fontSize: 16),
         ),
         centerTitle: true,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.more_vert_rounded, color: NeoColors.ink),
-            onPressed: () {},
-          ),
-        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(4),
           child: Container(color: NeoColors.ink, height: 4),

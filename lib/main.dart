@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/theme/app_theme.dart';
 import 'firebase_options.dart';
@@ -70,13 +71,33 @@ class _Root extends StatefulWidget {
 }
 
 class _RootState extends State<_Root> {
-  bool _showOpening = true;
+  bool _showOpening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkOpeningShown();
+  }
+
+  Future<void> _checkOpeningShown() async {
+    final prefs = await SharedPreferences.getInstance();
+    final alreadyShown = prefs.getBool('opening_shown') ?? false;
+    if (!alreadyShown) {
+      if (mounted) setState(() => _showOpening = true);
+    }
+  }
+
+  Future<void> _onOpeningFinished() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('opening_shown', true);
+    if (mounted) setState(() => _showOpening = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_showOpening) {
       return OpeningScreen(
-        onFinished: () => setState(() => _showOpening = false),
+        onFinished: _onOpeningFinished,
       );
     }
 
