@@ -733,7 +733,7 @@ class _RoomEditorScreenState extends State<RoomEditorScreen> {
                     panEnabled: _mode == _EditorMode.panZoom,
                     scaleEnabled: true,
                     child: Center(
-                      child: Container(
+                      child: SizedBox(
                         width: _gridWidth,
                         height: _gridHeight,
                         child: CustomPaint(

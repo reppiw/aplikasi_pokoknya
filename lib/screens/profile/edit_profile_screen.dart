@@ -10,8 +10,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/user_profile_service.dart';
-import '../../widgets/clean_avatar.dart';
-import '../../widgets/userAvatar.dart';
+import '../../widgets/user_avatar.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key, required this.user});

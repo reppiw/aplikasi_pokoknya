@@ -6,7 +6,7 @@ import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
 import '../../widgets/active_room_banner.dart';
-import '../../widgets/userAvatar.dart';
+import '../../widgets/user_avatar.dart';
 import '../chat/chat_screen.dart';
 
 const _kPalette = [
