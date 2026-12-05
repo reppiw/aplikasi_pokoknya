@@ -426,8 +426,8 @@ class DatabaseService {
       return (success: false, message: result, user: targetUser);
     }
 
-    final displayName = targetUser?.displayName.isNotEmpty == true
-        ? targetUser!.displayName
+    final displayName = targetUser.displayName.isNotEmpty
+        ? targetUser.displayName
         : targetUser.username.isNotEmpty
         ? '@${targetUser.username}'
         : 'pengguna ini';
@@ -541,14 +541,19 @@ class DatabaseService {
     });
   }
 
-  /// Remove a friend from the current user's friend list.
+  /// Remove a friend from both users' friend lists atomically.
   Future<void> removeFriend({
     required String currentUserId,
     required String friendId,
   }) async {
-    await _firestore.collection('users').doc(currentUserId).update({
+    final batch = _firestore.batch();
+    batch.update(_firestore.collection('users').doc(currentUserId), {
       'friendIds': FieldValue.arrayRemove([friendId]),
     });
+    batch.update(_firestore.collection('users').doc(friendId), {
+      'friendIds': FieldValue.arrayRemove([currentUserId]),
+    });
+    await batch.commit();
   }
 
   /// Watch friends of [currentUserId].
