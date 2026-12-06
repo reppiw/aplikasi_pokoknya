@@ -1,0 +1,10 @@
+name = "koboted-backend"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "koboted-app"
+
+# Set these secrets via CLI (never commit them):
+# npx wrangler secret put GROQ_API_KEY
+# npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
