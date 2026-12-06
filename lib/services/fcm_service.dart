@@ -19,6 +19,10 @@ class FcmService {
   bool _initialized = false;
   StreamSubscription<User?>? _authSubscription;
   StreamSubscription<String>? _tokenRefreshSubscription;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
+
+  /// Stream of FCM messages received while the app is in the foreground.
+  Stream<RemoteMessage> get onForegroundMessage => FirebaseMessaging.onMessage;
 
   String? _cachedOAuthTokenData;
   DateTime? _cachedOAuthTokenExpiry;
@@ -62,14 +66,26 @@ class FcmService {
     _tokenRefreshSubscription = _messaging.onTokenRefresh.listen((newToken) {
       _storeTokenForCurrentUser(newToken);
     });
+
+    // Listen for foreground messages so they can be handled in-app
+    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen((message) {
+      if (kDebugMode) {
+        debugPrint(
+          '[FCM] Foreground message: ${message.notification?.title} — '
+          '${message.notification?.body}',
+        );
+      }
+    });
   }
 
   /// Cancel active listeners (useful for cleanup or testing).
   Future<void> dispose() async {
     await _authSubscription?.cancel();
     await _tokenRefreshSubscription?.cancel();
+    await _foregroundMessageSubscription?.cancel();
     _authSubscription = null;
     _tokenRefreshSubscription = null;
+    _foregroundMessageSubscription = null;
     _initialized = false;
   }
 
