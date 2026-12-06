@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../models/group.dart';
@@ -35,10 +36,37 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  static const _kPrefPush = 'pref_push_notifications';
+  static const _kPrefEmail = 'pref_email_notifications';
+  static const _kPrefPrivate = 'pref_private_account';
+  static const _kPrefAllowDm = 'pref_allow_direct_messages';
+
   bool _pushNotifications = true;
   bool _emailNotifications = false;
   bool _privateAccount = false;
   bool _allowDirectMessages = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSettings();
+  }
+
+  Future<void> _loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _pushNotifications = prefs.getBool(_kPrefPush) ?? true;
+      _emailNotifications = prefs.getBool(_kPrefEmail) ?? false;
+      _privateAccount = prefs.getBool(_kPrefPrivate) ?? false;
+      _allowDirectMessages = prefs.getBool(_kPrefAllowDm) ?? true;
+    });
+  }
+
+  Future<void> _saveSetting(String key, bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(key, value);
+  }
 
   Future<void> _openEditProfile(AppUser currentUser) async {
     await Navigator.push<void>(
@@ -109,6 +137,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onChanged: (val) {
                   setDialogState(() => _pushNotifications = val);
                   setState(() {});
+                  _saveSetting(_kPrefPush, val);
                 },
               ),
               const Divider(color: NeoColors.ink, thickness: 2),
@@ -119,6 +148,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onChanged: (val) {
                   setDialogState(() => _emailNotifications = val);
                   setState(() {});
+                  _saveSetting(_kPrefEmail, val);
                 },
               ),
             ],
@@ -161,6 +191,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onChanged: (val) {
                   setDialogState(() => _privateAccount = val);
                   setState(() {});
+                  _saveSetting(_kPrefPrivate, val);
                 },
               ),
               const Divider(color: NeoColors.ink, thickness: 2),
@@ -172,6 +203,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 onChanged: (val) {
                   setDialogState(() => _allowDirectMessages = val);
                   setState(() {});
+                  _saveSetting(_kPrefAllowDm, val);
                 },
               ),
             ],
