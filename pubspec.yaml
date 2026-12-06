@@ -33,7 +33,6 @@ dependencies:
   image_picker: ^1.1.2
   flutter_image_compress: ^2.3.0
   shared_preferences: ^2.3.2
-  googleapis_auth: ^1.6.0
   # Unity integration — add flutter_unity_widget back when the Unity project
   # is ready to embed. The 2022.x release uses jcenter() which is incompatible
   # with AGP 9+; a patched version or manual AAR integration will be needed.
@@ -50,7 +49,6 @@ flutter:
   assets:
     - assets/Homepage_Background.jpg
     - assets/Characters/Human/
-    - assets/service_account.json
 
   shaders:
     - shaders/gradient_waves.frag

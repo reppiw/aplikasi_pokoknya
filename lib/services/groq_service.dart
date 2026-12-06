@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
@@ -9,22 +10,17 @@ import '../game/components/office_map.dart' show kMapCols, kMapRows;
 import '../models/furniture.dart';
 import '../models/room.dart';
 
-/// Service that calls the Groq API to generate office room layouts from
-/// a free-form user prompt.
+/// Service that calls the backend `/generate-layout` proxy (backed by Groq)
+/// to generate office room layouts from a free-form user prompt.
 ///
-/// The API key must be injected at build/run time via
-/// `--dart-define=GROQ_API_KEY=...`.
+/// The backend URL must be injected at build/run time via
+/// `--dart-define=BACKEND_URL=https://...`.
 class GroqService {
-  static const String _apiKey = String.fromEnvironment('GROQ_API_KEY');
-
-  static const String _endpoint =
-      'https://api.groq.com/openai/v1/chat/completions';
-
-  static const String _model = 'openai/gpt-oss-120b';
+  static const String _backendUrl = String.fromEnvironment('BACKEND_URL');
 
   static const _uuid = Uuid();
 
-  bool get hasKey => _apiKey.isNotEmpty;
+  bool get hasKey => _backendUrl.isNotEmpty;
 
   // ── Available furniture types (for the system prompt) ───────────────────────
 
@@ -37,45 +33,44 @@ class GroqService {
 
   // ── Public API ─────────────────────────────────────────────────────────────
 
-  /// Sends the user's [prompt] (and optional [roomCount]) to the Groq LLM,
-  /// which returns a JSON array of room definitions. The result is parsed into
-  /// a list of [Room] objects ready for the room editor and the game map.
+  /// Sends the user's [prompt] (and optional [roomCount]) to the backend
+  /// layout generator, which returns a JSON array of room definitions.
   Future<List<Room>> generateRooms(String prompt, {int? roomCount}) async {
     if (!hasKey) {
       throw Exception(
-          'Groq API key is missing. Provide it via --dart-define=GROQ_API_KEY.');
+          'Backend URL is missing. Provide it via --dart-define=BACKEND_URL.');
+    }
+
+    final user = FirebaseAuth.instance.currentUser;
+    final idToken = await user?.getIdToken();
+    if (idToken == null) {
+      throw Exception('You must be signed in to generate an office layout.');
     }
 
     final systemPrompt = _buildSystemPrompt(roomCount: roomCount);
-
-    final body = jsonEncode({
-      'model': _model,
-      'messages': [
-        {'role': 'system', 'content': systemPrompt},
-        {'role': 'user', 'content': prompt},
-      ],
-      'temperature': 0.7,
-      'max_tokens': 8192,
-      'response_format': {'type': 'json_object'},
-    });
+    final baseUrl = _backendUrl.endsWith('/')
+        ? _backendUrl.substring(0, _backendUrl.length - 1)
+        : _backendUrl;
 
     final response = await http.post(
-      Uri.parse(_endpoint),
+      Uri.parse('$baseUrl/generate-layout'),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer $_apiKey',
+        'Authorization': 'Bearer $idToken',
       },
-      body: body,
+      body: jsonEncode({
+        'systemPrompt': systemPrompt,
+        'prompt': prompt,
+      }),
     );
 
     if (response.statusCode != 200) {
       throw Exception(
-          'Groq API error ${response.statusCode}: ${response.body}');
+          'Layout generation error ${response.statusCode}: ${response.body}');
     }
 
     final json = jsonDecode(response.body) as Map<String, dynamic>;
-    final content =
-        json['choices'][0]['message']['content'] as String;
+    final content = json['content'] as String;
 
     if (kDebugMode) debugPrint('Groq raw response:\n$content');
 
