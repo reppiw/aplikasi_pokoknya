@@ -29,6 +29,7 @@ class AuthService {
     required String username,
     required String password,
     required int age,
+    String? avatarDataUri,
   }) async {
     final normalizedUsername = username.trim().toLowerCase();
     if (age < 16) {
@@ -63,6 +64,10 @@ class AuthService {
           'name': name.trim(),
           'username': normalizedUsername,
           'age': age,
+          if (avatarDataUri != null && avatarDataUri.isNotEmpty) ...{
+            'photoUrl': avatarDataUri,
+            'avatarUrl': avatarDataUri,
+          },
           'createdAt': FieldValue.serverTimestamp(),
         });
       });

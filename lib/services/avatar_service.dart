@@ -15,14 +15,9 @@ class AvatarService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
-  /// Memilih gambar dari galeri, mengompresi, dan menyimpannya ke Firestore (`users/{uid}`).
-  /// Mengembalikan string data URL (`data:image/jpeg;base64,...`) atau `null` jika batal.
-  Future<String?> pickAndSaveAvatar() async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) {
-      throw Exception('Kamu harus login terlebih dahulu.');
-    }
-
+  /// Memilih gambar dari galeri, mengompresi, dan mengembalikan string data URL
+  /// (`data:image/jpeg;base64,...`) atau `null` jika batal. Tidak memerlukan login.
+  Future<String?> pickAvatarDataUri() async {
     final picked = await _picker.pickImage(
       source: ImageSource.gallery,
       imageQuality: 85,
@@ -31,7 +26,7 @@ class AvatarService {
 
     final rawBytes = await picked.readAsBytes();
     final Uint8List compressedBytes =
-    await FlutterImageCompress.compressWithList(
+        await FlutterImageCompress.compressWithList(
       rawBytes,
       minWidth: 320,
       minHeight: 320,
@@ -40,7 +35,19 @@ class AvatarService {
     );
 
     final base64String = base64Encode(compressedBytes);
-    final avatarDataUri = 'data:image/jpeg;base64,$base64String';
+    return 'data:image/jpeg;base64,$base64String';
+  }
+
+  /// Memilih gambar dari galeri, mengompresi, dan menyimpannya ke Firestore (`users/{uid}`).
+  /// Mengembalikan string data URL (`data:image/jpeg;base64,...`) atau `null` jika batal.
+  Future<String?> pickAndSaveAvatar() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) {
+      throw Exception('Kamu harus login terlebih dahulu.');
+    }
+
+    final avatarDataUri = await pickAvatarDataUri();
+    if (avatarDataUri == null) return null;
 
     await _firestore.collection('users').doc(uid).set({
       'photoUrl': avatarDataUri,

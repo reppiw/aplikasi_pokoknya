@@ -45,7 +45,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _pickPhoto() async {
     try {
-      final uri = await AvatarService.instance.pickAndSaveAvatar();
+      final uri = await AvatarService.instance.pickAvatarDataUri();
       if (uri != null && mounted) {
         setState(() => _pickedAvatarDataUri = uri);
       }
@@ -65,6 +65,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         username: _usernameController.text,
         password: _passwordController.text,
         age: _age,
+        avatarDataUri: _pickedAvatarDataUri,
       );
       if (!mounted) return;
       if (profileWarning != null) {
