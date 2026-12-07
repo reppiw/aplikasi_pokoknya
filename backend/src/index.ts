@@ -282,51 +282,84 @@ async function handlePingRoom(request: Request, env: Env, uid: string): Promise<
   const name = senderDoc?.fields?.name?.stringValue ?? '';
   const senderName = username ? `@${username}` : name || 'Someone';
 
-  // 4. Query active users in room
+  // 4. Query all avatars (live + parked ghosts) AND active roomPresence in this room
   const cutoffIso = new Date(Date.now() - PRESENCE_WINDOW_MS).toISOString();
-  const queryRes = await fetch(`${fsBase}/groups/${encodeURIComponent(groupId)}:runQuery`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      structuredQuery: {
-        from: [{ collectionId: 'roomPresence' }],
-        where: {
-          compositeFilter: {
-            op: 'AND',
-            filters: [
-              {
-                fieldFilter: {
-                  field: { fieldPath: 'roomId' },
-                  op: 'EQUAL',
-                  value: { stringValue: roomId },
-                },
-              },
-              {
-                fieldFilter: {
-                  field: { fieldPath: 'lastSeen' },
-                  op: 'GREATER_THAN',
-                  value: { timestampValue: cutoffIso },
-                },
-              },
-            ],
+  const [avatarsRes, presenceRes] = await Promise.all([
+    fetch(`${fsBase}/groups/${encodeURIComponent(groupId)}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'avatars' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'roomId' },
+              op: 'EQUAL',
+              value: { stringValue: roomId },
+            },
           },
         },
-      },
+      }),
     }),
-  });
+    fetch(`${fsBase}/groups/${encodeURIComponent(groupId)}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'roomPresence' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'roomId' },
+                    op: 'EQUAL',
+                    value: { stringValue: roomId },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'lastSeen' },
+                    op: 'GREATER_THAN',
+                    value: { timestampValue: cutoffIso },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    }),
+  ]);
 
-  if (!queryRes.ok) {
-    const errText = await queryRes.text();
-    throw new Error(`Presence query failed: ${errText}`);
+  if (!avatarsRes.ok) {
+    const errText = await avatarsRes.text();
+    throw new Error(`Avatars query failed: ${errText}`);
   }
 
-  const queryRows = (await queryRes.json()) as Array<{ document?: { name: string } }>;
-  const targetIds = queryRows
-    .map((row) => row.document?.name.split('/').pop() ?? '')
-    .filter((id) => id.length > 0 && id !== uid);
+  const avatarRows = (await avatarsRes.json()) as Array<{ document?: { name: string } }>;
+  const targetIdSet = new Set<string>();
+  for (const row of avatarRows) {
+    const id = row.document?.name.split('/').pop() ?? '';
+    if (id && id !== uid) targetIdSet.add(id);
+  }
+
+  if (presenceRes.ok) {
+    const presenceRows = (await presenceRes.json()) as Array<{ document?: { name: string } }>;
+    for (const row of presenceRows) {
+      const id = row.document?.name.split('/').pop() ?? '';
+      if (id && id !== uid) targetIdSet.add(id);
+    }
+  }
+
+  const targetIds = Array.from(targetIdSet);
 
   if (targetIds.length === 0) {
     return jsonResponse({
