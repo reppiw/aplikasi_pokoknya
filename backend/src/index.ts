@@ -411,6 +411,37 @@ async function handlePingRoom(request: Request, env: Env, uid: string): Promise<
     }),
   });
 
+  // 6. Persist in-app notifications in Firestore for all targeted users
+  const title = `Koboted — ${roomName}`;
+  const msgBody = `${senderName} is calling everyone to ${roomName}!`;
+  const createdAtIso = new Date().toISOString();
+
+  await Promise.all(
+    targetIds.map((targetId) =>
+      fetch(`${fsBase}/users/${encodeURIComponent(targetId)}/notifications`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          fields: {
+            type: { stringValue: 'room_ping' },
+            title: { stringValue: title },
+            body: { stringValue: msgBody },
+            groupId: { stringValue: groupId },
+            roomId: { stringValue: roomId },
+            roomName: { stringValue: roomName },
+            senderId: { stringValue: uid },
+            senderName: { stringValue: senderName },
+            read: { booleanValue: false },
+            createdAt: { timestampValue: createdAtIso },
+          },
+        }),
+      }).catch(() => undefined),
+    ),
+  );
+
   if (tokens.length === 0) {
     return jsonResponse({
       success: false,
@@ -419,9 +450,7 @@ async function handlePingRoom(request: Request, env: Env, uid: string): Promise<
     });
   }
 
-  // 6. Send FCM v1 messages
-  const title = `Koboted — ${roomName}`;
-  const msgBody = `${senderName} is calling everyone to ${roomName}!`;
+  // 7. Send FCM v1 messages
   let successCount = 0;
 
   await Promise.all(
@@ -450,6 +479,7 @@ async function handlePingRoom(request: Request, env: Env, uid: string): Promise<
                 groupId,
                 roomId,
                 roomName,
+                senderId: uid,
                 senderName,
               },
             },

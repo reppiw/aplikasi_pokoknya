@@ -9,18 +9,23 @@ class UserAvatar extends StatelessWidget {
     required this.fallbackText,
     this.size = 72,
     this.backgroundColor = NeoColors.accent,
+    this.preserveFallbackText = false,
   });
 
   final String avatarUrl;
   final String fallbackText;
   final double size;
   final Color backgroundColor;
+  final bool preserveFallbackText;
 
   @override
   Widget build(BuildContext context) {
-    final initial = fallbackText.trim().isEmpty
+    final trimmed = fallbackText.trim();
+    final initial = trimmed.isEmpty
         ? '?'
-        : fallbackText.trim()[0].toUpperCase();
+        : (preserveFallbackText
+            ? trimmed.toUpperCase()
+            : trimmed[0].toUpperCase());
 
     Widget? imageWidget;
     if (avatarUrl.startsWith('data:image')) {
@@ -33,6 +38,8 @@ class UserAvatar extends StatelessWidget {
             fit: BoxFit.cover,
             width: size,
             height: size,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _buildInitial(initial),
           );
         } catch (_) {
           imageWidget = null;

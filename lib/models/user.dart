@@ -18,11 +18,13 @@ class AppUser {
   });
 
   factory AppUser.fromFirestore(String uid, Map<String, dynamic> data) {
+    final rawPhoto = (data['photoUrl'] as String? ?? '').trim();
+    final rawAvatar = (data['avatarUrl'] as String? ?? '').trim();
     return AppUser(
       id: uid,
       displayName: (data['name'] as String? ?? '').trim(),
       username: (data['username'] as String? ?? '').trim(),
-      avatarUrl: (data['photoUrl'] as String? ?? '').trim(),
+      avatarUrl: rawPhoto.isNotEmpty ? rawPhoto : rawAvatar,
       bio: (data['bio'] as String? ?? '').trim(),
       email: (data['email'] as String? ?? '').trim(),
       friendIds: List<String>.from(data['friendIds'] ?? []),

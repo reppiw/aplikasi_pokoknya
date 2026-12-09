@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/string_utils.dart';
+import '../../models/app_notification.dart';
 import '../../models/group.dart';
+import '../../models/user.dart';
 import '../../services/auth_service.dart';
 import '../../services/database_service.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/grid_background.dart';
 import '../../widgets/particle_text/particle_text_widget.dart';
+import '../friends/friends_screen.dart';
 import '../group/group_menu_screen.dart';
 
 const _kPalette = [
@@ -58,109 +62,18 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _showNotificationsSheet() async {
     final uid = _currentUserId;
     if (uid == null) return;
-    final userGroups = await _db.watchUserGroups(uid).first;
-    if (!mounted) return;
-    final pendingGroups = userGroups
-        .where((g) => g.isAdmin(uid) && g.pendingMemberIds.isNotEmpty)
-        .toList();
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       backgroundColor: NeoColors.cream,
       shape: const RoundedRectangleBorder(
         side: BorderSide(color: NeoColors.ink, width: 3),
       ),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('NOTIFICATIONS', style: NeoTextStyles.h3),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.close, color: NeoColors.ink),
-                  onPressed: () => Navigator.pop(ctx),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (pendingGroups.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: Text(
-                    'NO PENDING NOTIFICATIONS',
-                    style: NeoTextStyles.label.copyWith(color: Colors.grey[700]),
-                  ),
-                ),
-              )
-            else
-              ...pendingGroups.map(
-                (g) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: GestureDetector(
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => GroupMenuScreen(
-                            groupId: g.id,
-                            initialGroup: g,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: NeoColors.white,
-                        border: NeoBorder.thin,
-                        boxShadow: NeoShadows.s,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: const BoxDecoration(
-                              color: NeoColors.secondary,
-                              border: NeoBorder.thin,
-                            ),
-                            child: Text(
-                              '${g.pendingMemberIds.length}',
-                              style: NeoTextStyles.label.copyWith(fontSize: 12),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  g.name.toUpperCase(),
-                                  style: NeoTextStyles.label.copyWith(fontSize: 13),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text(
-                                  '${g.pendingMemberIds.length} pending join request(s)',
-                                  style: NeoTextStyles.body.copyWith(fontSize: 12),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const Icon(Icons.arrow_forward_rounded, color: NeoColors.ink),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+      builder: (ctx) => _NotificationsSheet(
+        uid: uid,
+        db: _db,
+        parentContext: context,
       ),
     );
   }
@@ -207,6 +120,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 SliverToBoxAdapter(
                   child: _HeroHeader(
                     searchController: _searchController,
+                    uid: _currentUserId,
+                    db: _db,
                     onNotificationTap: _showNotificationsSheet,
                   ),
                 ),
@@ -285,9 +200,13 @@ class _HomeScreenState extends State<HomeScreen> {
 class _HeroHeader extends StatelessWidget {
   const _HeroHeader({
     required this.searchController,
+    required this.uid,
+    required this.db,
     required this.onNotificationTap,
   });
   final TextEditingController searchController;
+  final String? uid;
+  final DatabaseService db;
   final VoidCallback onNotificationTap;
 
   @override
@@ -319,8 +238,9 @@ class _HeroHeader extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              _NeoIconButton(
-                icon: Icons.notifications_outlined,
+              _NotificationBellButton(
+                uid: uid,
+                db: db,
                 onTap: onNotificationTap,
               ),
             ],
@@ -703,6 +623,418 @@ class _NeoIconButtonState extends State<_NeoIconButton> {
           boxShadow: _pressed ? [] : NeoShadows.s,
         ),
         child: Icon(widget.icon, color: NeoColors.ink, size: 22),
+      ),
+    );
+  }
+}
+
+class _NotificationBellButton extends StatelessWidget {
+  const _NotificationBellButton({
+    required this.uid,
+    required this.db,
+    required this.onTap,
+  });
+
+  final String? uid;
+  final DatabaseService db;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final userId = uid;
+    if (userId == null || userId.isEmpty) {
+      return _NeoIconButton(
+        icon: Icons.notifications_outlined,
+        onTap: onTap,
+      );
+    }
+
+    return StreamBuilder<List<AppNotification>>(
+      stream: NotificationService.instance.watchNotifications(userId),
+      builder: (context, notifSnap) {
+        final unreadPings =
+            (notifSnap.data ?? const []).where((n) => !n.read).length;
+
+        return StreamBuilder<List<Group>>(
+          stream: db.watchUserGroups(userId),
+          builder: (context, groupSnap) {
+            final pendingJoins = (groupSnap.data ?? const [])
+                .where((g) => g.isAdmin(userId) && g.pendingMemberIds.isNotEmpty)
+                .fold<int>(0, (sum, g) => sum + g.pendingMemberIds.length);
+
+            return StreamBuilder<List<AppUser>>(
+              stream: db.watchIncomingFriendRequests(userId),
+              builder: (context, friendSnap) {
+                final friendReqs = (friendSnap.data ?? const []).length;
+                final totalUnread = unreadPings + pendingJoins + friendReqs;
+
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _NeoIconButton(
+                      icon: totalUnread > 0
+                          ? Icons.notifications_active_outlined
+                          : Icons.notifications_outlined,
+                      onTap: onTap,
+                    ),
+                    if (totalUnread > 0)
+                      Positioned(
+                        top: -6,
+                        right: -6,
+                        child: IgnorePointer(
+                          child: Container(
+                            constraints: const BoxConstraints(
+                              minWidth: 20,
+                              minHeight: 20,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: const BoxDecoration(
+                              color: NeoColors.accent,
+                              border: NeoBorder.thin,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              totalUnread > 99 ? '99+' : '$totalUnread',
+                              style: NeoTextStyles.label.copyWith(
+                                color: NeoColors.white,
+                                fontSize: 10,
+                                height: 1.0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class _NotificationsSheet extends StatelessWidget {
+  const _NotificationsSheet({
+    required this.uid,
+    required this.db,
+    required this.parentContext,
+  });
+
+  final String uid;
+  final DatabaseService db;
+  final BuildContext parentContext;
+
+  String _formatRelativeTime(DateTime dt) {
+    final diff = DateTime.now().difference(dt);
+    if (diff.inSeconds < 60) return 'JUST NOW';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}M AGO';
+    if (diff.inHours < 24) return '${diff.inHours}H AGO';
+    return '${diff.inDays}D AGO';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.of(context).size.height * 0.72;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: StreamBuilder<List<AppNotification>>(
+          stream: NotificationService.instance.watchNotifications(uid),
+          builder: (context, notifSnap) {
+            final notifications = notifSnap.data ?? const [];
+            final hasUnread = notifications.any((n) => !n.read);
+
+            return StreamBuilder<List<Group>>(
+              stream: db.watchUserGroups(uid),
+              builder: (context, groupSnap) {
+                final pendingGroups = (groupSnap.data ?? const [])
+                    .where((g) => g.isAdmin(uid) && g.pendingMemberIds.isNotEmpty)
+                    .toList();
+
+                return StreamBuilder<List<AppUser>>(
+                  stream: db.watchIncomingFriendRequests(uid),
+                  builder: (context, friendSnap) {
+                    final friendRequests = friendSnap.data ?? const [];
+                    final isEmpty = notifications.isEmpty &&
+                        pendingGroups.isEmpty &&
+                        friendRequests.isEmpty;
+
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text('NOTIFICATIONS', style: NeoTextStyles.h3),
+                            const Spacer(),
+                            if (hasUnread)
+                              TextButton(
+                                onPressed: () => NotificationService.instance
+                                    .markAllAsRead(uid, notifications),
+                                child: Text(
+                                  'READ ALL',
+                                  style: NeoTextStyles.label.copyWith(
+                                    fontSize: 10,
+                                    color: NeoColors.ink,
+                                  ),
+                                ),
+                              ),
+                            if (notifications.isNotEmpty)
+                              TextButton(
+                                onPressed: () => NotificationService.instance
+                                    .clearAll(uid, notifications),
+                                child: Text(
+                                  'CLEAR',
+                                  style: NeoTextStyles.label.copyWith(
+                                    fontSize: 10,
+                                    color: NeoColors.accent,
+                                  ),
+                                ),
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.close, color: NeoColors.ink),
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        if (isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 28),
+                            child: Center(
+                              child: Text(
+                                'NO PENDING NOTIFICATIONS',
+                                style: NeoTextStyles.label
+                                    .copyWith(color: Colors.grey[700]),
+                              ),
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: ListView(
+                              shrinkWrap: true,
+                              children: [
+                                if (notifications.isNotEmpty) ...[
+                                  _SheetSectionLabel('ROOM PINGS & ALERTS'),
+                                  ...notifications.map(
+                                    (n) => _NotificationCard(
+                                      badgeText: n.read ? 'READ' : 'NEW',
+                                      badgeColor: n.read
+                                          ? NeoColors.muted
+                                          : NeoColors.accent,
+                                      badgeTextColor: n.read
+                                          ? NeoColors.ink
+                                          : NeoColors.white,
+                                      title: n.title.toUpperCase(),
+                                      subtitle: n.body,
+                                      trailingText:
+                                          _formatRelativeTime(n.createdAt),
+                                      highlighted: !n.read,
+                                      onTap: () async {
+                                        await NotificationService.instance
+                                            .markAsRead(uid, n);
+                                        if (!context.mounted) return;
+                                        Navigator.pop(context);
+                                        final gId = n.groupId;
+                                        if (gId != null && gId.isNotEmpty) {
+                                          Navigator.push(
+                                            parentContext,
+                                            MaterialPageRoute(
+                                              builder: (_) =>
+                                                  GroupMenuScreen(groupId: gId),
+                                            ),
+                                          );
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                                if (pendingGroups.isNotEmpty) ...[
+                                  _SheetSectionLabel('GROUP JOIN REQUESTS'),
+                                  ...pendingGroups.map(
+                                    (g) => _NotificationCard(
+                                      badgeText: '${g.pendingMemberIds.length}',
+                                      badgeColor: NeoColors.secondary,
+                                      badgeTextColor: NeoColors.ink,
+                                      title: g.name.toUpperCase(),
+                                      subtitle:
+                                          '${g.pendingMemberIds.length} pending join request(s)',
+                                      onTap: () {
+                                        Navigator.pop(context);
+                                        Navigator.push(
+                                          parentContext,
+                                          MaterialPageRoute(
+                                            builder: (_) => GroupMenuScreen(
+                                              groupId: g.id,
+                                              initialGroup: g,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                                if (friendRequests.isNotEmpty) ...[
+                                  _SheetSectionLabel('FRIEND REQUESTS'),
+                                  ...friendRequests.map(
+                                    (u) => _NotificationCard(
+                                      badgeText: 'REQ',
+                                      badgeColor: NeoColors.secondary,
+                                      badgeTextColor: NeoColors.ink,
+                                      title: (u.username.isNotEmpty
+                                              ? '@${u.username}'
+                                              : u.displayName)
+                                          .toUpperCase(),
+                                      subtitle: 'Sent you a friend request',
+                                      onTap: () {
+                                        Navigator.pop(context);
+                                        Navigator.push(
+                                          parentContext,
+                                          MaterialPageRoute(
+                                            builder: (_) =>
+                                                const FriendsScreen(),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetSectionLabel extends StatelessWidget {
+  const _SheetSectionLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 8),
+      child: Text(
+        text,
+        style: NeoTextStyles.label.copyWith(
+          fontSize: 10,
+          color: Colors.grey[700],
+          letterSpacing: 1.0,
+        ),
+      ),
+    );
+  }
+}
+
+class _NotificationCard extends StatelessWidget {
+  const _NotificationCard({
+    required this.badgeText,
+    required this.badgeColor,
+    required this.badgeTextColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailingText,
+    this.highlighted = false,
+  });
+
+  final String badgeText;
+  final Color badgeColor;
+  final Color badgeTextColor;
+  final String title;
+  final String subtitle;
+  final String? trailingText;
+  final bool highlighted;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: highlighted ? const Color(0xFFFFF5EE) : NeoColors.white,
+            border: highlighted ? NeoBorder.thick : NeoBorder.thin,
+            boxShadow: NeoShadows.s,
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: badgeColor,
+                  border: NeoBorder.thin,
+                ),
+                child: Text(
+                  badgeText,
+                  style: NeoTextStyles.label.copyWith(
+                    fontSize: 11,
+                    color: badgeTextColor,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            style: NeoTextStyles.label.copyWith(fontSize: 13),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (trailingText != null) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            trailingText!,
+                            style: NeoTextStyles.label.copyWith(
+                              fontSize: 9,
+                              color: Colors.grey[700],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: NeoTextStyles.body.copyWith(fontSize: 12),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.arrow_forward_rounded, color: NeoColors.ink),
+            ],
+          ),
+        ),
       ),
     );
   }

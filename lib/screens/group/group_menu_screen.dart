@@ -7,6 +7,7 @@ import '../../models/group.dart';
 import '../../models/user.dart';
 import '../../services/database_service.dart';
 import '../../widgets/neo_pressable.dart';
+import '../../widgets/user_avatar.dart';
 import '../office/office_screen.dart';
 import '../room_editor/room_editor_screen.dart';
 
@@ -713,13 +714,11 @@ class _GroupMenuScreenState extends State<GroupMenuScreen> {
                           ),
                           child: Row(
                             children: [
-                              CircleAvatar(
-                                radius: 18,
+                              UserAvatar(
+                                avatarUrl: user?.avatarUrl ?? '',
+                                fallbackText: name,
+                                size: 36,
                                 backgroundColor: NeoColors.muted,
-                                child: Text(
-                                  name[0].toUpperCase(),
-                                  style: NeoTextStyles.label,
-                                ),
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -790,22 +789,15 @@ class _GroupMenuScreenState extends State<GroupMenuScreen> {
                     ),
                     child: Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: memberRole == GroupMemberRole.owner
-                                ? NeoColors.accent
-                                : (memberRole == GroupMemberRole.admin
-                                    ? NeoColors.secondary
-                                    : NeoColors.cream),
-                            border: NeoBorder.thin,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            name.isNotEmpty ? name[0].toUpperCase() : '?',
-                            style: NeoTextStyles.h3.copyWith(fontSize: 18),
-                          ),
+                        UserAvatar(
+                          avatarUrl: user?.avatarUrl ?? '',
+                          fallbackText: name,
+                          size: 40,
+                          backgroundColor: memberRole == GroupMemberRole.owner
+                              ? NeoColors.accent
+                              : (memberRole == GroupMemberRole.admin
+                                  ? NeoColors.secondary
+                                  : NeoColors.muted),
                         ),
                         const SizedBox(width: 12),
                         Expanded(

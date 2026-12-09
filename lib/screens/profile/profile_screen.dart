@@ -12,6 +12,7 @@ import 'edit_profile_screen.dart';
 import '../../screens/room_editor/room_history_screen.dart';
 import '../../widgets/grid_background.dart';
 import '../../widgets/neo_pressable.dart';
+import '../../widgets/user_avatar.dart';
 
 class _ProfileStat {
   const _ProfileStat(this.label, this.value, this.accentColor);
@@ -507,38 +508,11 @@ class _ProfileCard extends StatelessWidget {
                   left: 0,
                   right: 0,
                   child: Center(
-                    child: Container(
-                      width: avatarSize,
-                      height: avatarSize,
-                      decoration: BoxDecoration(
-                        color: NeoColors.accent,
-                        border: NeoBorder.thick,
-                        boxShadow: NeoShadows.s,
-                      ),
-                      alignment: Alignment.center,
-                      child: user.avatarUrl.isNotEmpty
-                          ? ClipRect(
-                        child: Image.network(
-                          user.avatarUrl,
-                          fit: BoxFit.cover,
-                          width: avatarSize,
-                          height: avatarSize,
-                          errorBuilder: (_, _, _) => Text(
-                            initials,
-                            style: NeoTextStyles.h2.copyWith(
-                              fontSize: 32,
-                              color: NeoColors.white,
-                            ),
-                          ),
-                        ),
-                      )
-                          : Text(
-                        initials,
-                        style: NeoTextStyles.h2.copyWith(
-                          fontSize: 32,
-                          color: NeoColors.white,
-                        ),
-                      ),
+                    child: UserAvatar(
+                      avatarUrl: user.avatarUrl,
+                      fallbackText: initials,
+                      size: avatarSize,
+                      preserveFallbackText: true,
                     ),
                   ),
                 ),

@@ -51,6 +51,13 @@ service cloud.firestore {
             && request.resource.data.friendIds.size()
               == resource.data.get('friendIds', []).size() - 1
           ));
+
+      // In-app notifications (room pings, etc.) — readable, updatable (mark read),
+      // and deletable by the owning user.
+      match /notifications/{notificationId} {
+        allow read, update, delete: if request.auth != null
+          && request.auth.uid == userId;
+      }
     }
 
     // Friend requests are created by the sender and handled by the recipient.
